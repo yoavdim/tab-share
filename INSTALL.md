@@ -49,7 +49,7 @@ Or target a specific browser:
 
 Or install via one-liner:
 ```bash
-curl -sSL https://raw.githubusercontent.com/yoavdim/tab-share/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/yoavdim/tab-share/master/install.sh | bash
 ```
 
 ---
@@ -72,11 +72,37 @@ ls -d ~/snap/firefox ~/snap/chromium 2>/dev/null   # if these exist, that browse
 
 ## Firefox
 
-### Standard install (non-snap Firefox)
+### Recommended: signed release (permanent install)
+
+Tab Share is signed by Mozilla as an unlisted add-on, so it installs permanently in regular
+Firefox (it survives restarts; no `about:debugging`).
 
 ```bash
-cd ~/.kiro/tab-share/firefox
-./install.sh                       # registers the native host in ~/.mozilla/native-messaging-hosts
+cd ~/.kiro/tab-share
+./install.sh firefox
+```
+
+This registers the native host, downloads `tab-share.xpi` from the
+[latest release](https://github.com/yoavdim/tab-share/releases/latest) and opens it in
+Firefox:
+1. Click **Add** in the install prompt. (No prompt? `about:addons` → ⚙ →
+   **Install Add-on From File** → `~/.kiro/tab-share/web-ext-artifacts/tab-share.xpi`.)
+2. If you loaded Tab Share as a temporary add-on before, remove that copy in
+   `about:debugging`.
+3. Verify: `curl -s http://localhost:8765/tabs | jq`
+
+The native host is registered in `~/Library/Application Support/Mozilla/NativeMessagingHosts`
+on macOS and `~/.mozilla/native-messaging-hosts` on Linux. Updating `native_host.py` doesn't
+need a new signed build: toggle the add-on off and on in `about:addons` to restart the host.
+
+### Alternative: temporary add-on from source
+
+Use this to run your own changes to the extension without signing them. If
+`./install.sh firefox` can't download the release, it prints these steps.
+
+```bash
+cd ~/.kiro/tab-share
+./install.sh firefox               # registers the native host (the .xpi step is optional)
 ```
 
 Then load the extension:
@@ -84,6 +110,9 @@ Then load the extension:
 2. **Load Temporary Add-on**
 3. Select `~/.kiro/tab-share/firefox/manifest.json`
 4. Verify: `curl -s http://localhost:8765/tabs | jq`
+
+To sign your own build (needs AMO API keys and a version bump), run `./sign-firefox.sh`;
+the signed `.xpi` lands in `web-ext-artifacts/`.
 
 ### Snap install (snap Firefox)
 
@@ -110,10 +139,14 @@ print('wrote', dst)
 PY
 
 # 3. Stage the extension itself somewhere the snap can read it
-cp -r ~/.kiro/tab-share/firefox ~/snap/firefox/common/tab_share_extension
+#    (-L: firefox/policy.json is a symlink to ../policy.json; copy the real file)
+cp -rL ~/.kiro/tab-share/firefox ~/snap/firefox/common/tab_share_extension
 ```
 
-Then load it:
+Then install it. **Recommended:** download
+[`tab-share.xpi`](https://github.com/yoavdim/tab-share/releases/latest/download/tab-share.xpi)
+to `~/snap/firefox/common/` and open it via `about:addons` → ⚙ →
+**Install Add-on From File** (permanent). **Alternative**, temporary:
 1. Open `about:debugging#/runtime/this-firefox`
 2. **Load Temporary Add-on**
 3. Select `~/snap/firefox/common/tab_share_extension/manifest.json`
@@ -129,8 +162,7 @@ Then load it:
 > ```
 
 > **Temporary add-on caveat:** "Load Temporary Add-on" does not survive a Firefox restart.
-> Reload it each session, or use Firefox Developer/ESR with `xpinstall.signatures.required`
-> disabled to install a packaged copy permanently.
+> Reload it each session, or install the signed `.xpi` from the latest release instead.
 
 ---
 

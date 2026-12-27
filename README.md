@@ -59,7 +59,7 @@ Quick start:
 Or run directly via curl:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/yoavdim/tab-share/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/yoavdim/tab-share/master/install.sh | bash
 ```
 
 Verify:
