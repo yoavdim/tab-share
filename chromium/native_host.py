@@ -17,6 +17,20 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 
 state = {"data": "{}"}
 
+# ---- PATH --------------------------------------------------------------------
+# Browsers start native hosts with the OS default PATH (/usr/bin:/bin:/usr/sbin:/sbin on
+# macOS), not the user's shell PATH. Add the usual user-level bin dirs so opencode is found
+# and the commands it runs (git, gh, jq, node...) resolve as they do in a terminal.
+# Directories that don't exist are ignored by the OS.
+def _extend_path():
+    home = os.path.expanduser("~")
+    extra = ["/opt/homebrew/bin", "/usr/local/bin",
+             os.path.join(home, ".local", "bin"), os.path.join(home, "bin")]
+    cur = os.environ.get("PATH", "").split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(cur + [d for d in extra if d not in cur])
+
+_extend_path()
+
 # ---- opencode binary resolution -------------------------------------------
 def _find_opencode() -> str:
     import shutil
