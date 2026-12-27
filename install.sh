@@ -78,7 +78,7 @@ install_chrome() {
     if [ -d "$HOME/snap/chromium" ]; then
         echo "   (Snap Chromium detected, copying extension to accessible path...)"
         mkdir -p "$HOME/snap/chromium/common/tab_share_extension"
-        cp -r "$TS_DIR/chromium/"* "$HOME/snap/chromium/common/tab_share_extension/"
+        cp -rL "$TS_DIR/chromium/"* "$HOME/snap/chromium/common/tab_share_extension/"
         echo "3. Click 'Load unpacked' and select this folder: $HOME/snap/chromium/common/tab_share_extension"
     else
         echo "3. Click 'Load unpacked' and select this folder: $TS_DIR/chromium"
@@ -102,7 +102,13 @@ install_chrome() {
               '.path = $path | .allowed_origins = [$origin]' \
               "$TS_DIR/chromium/tab_share.json" > "$TMP_MANIFEST"
             
-            for base in "$HOME/.config/google-chrome" "$HOME/.config/chromium" "$HOME/.config/microsoft-edge" "$HOME/.config/BraveSoftware/Brave-Browser"; do
+            if [ "$(uname)" = "Darwin" ]; then
+              AS="$HOME/Library/Application Support"
+              BASES=("$AS/Google/Chrome" "$AS/Chromium" "$AS/Microsoft Edge" "$AS/BraveSoftware/Brave-Browser")
+            else
+              BASES=("$HOME/.config/google-chrome" "$HOME/.config/chromium" "$HOME/.config/microsoft-edge" "$HOME/.config/BraveSoftware/Brave-Browser")
+            fi
+            for base in "${BASES[@]}"; do
               if [ -d "$base" ]; then
                 mkdir -p "$base/NativeMessagingHosts"
                 cp "$TMP_MANIFEST" "$base/NativeMessagingHosts/tab_share.json"
@@ -116,49 +122,65 @@ install_chrome() {
     fi
 }
 
+# Signed Firefox build, attached to every GitHub release under a fixed name.
+XPI_URL="https://github.com/yoavdim/tab-share/releases/latest/download/tab-share.xpi"
+
 install_firefox() {
     echo ""
     echo "--- Firefox Setup ---"
-    
-    if [ -d "$HOME/snap/firefox" ]; then
+    local SNAP=""
+    [ -d "$HOME/snap/firefox" ] && SNAP=1
+
+    # 1. Native messaging host (the extension talks to it; it serves the HTTP API)
+    chmod +x "$TS_DIR/firefox/native_host.py"
+    if [ -n "$SNAP" ]; then
         echo "   (Snap Firefox detected, staging files for snap access...)"
-        
-        # Snap setup
-        # Place the python executable inside the snap common dir so Firefox has read/execute permission
+        # Snap Firefox can only execute files under its common dir, and reads native
+        # messaging hosts from there, NOT from ~/.mozilla/native-messaging-hosts.
         cp "$TS_DIR/firefox/native_host.py" "$HOME/snap/firefox/common/native_host.py"
         chmod +x "$HOME/snap/firefox/common/native_host.py"
-        
-        # Snap Firefox reads native messaging hosts from its own common dir,
-        # NOT from ~/.mozilla/native-messaging-hosts.
+        HOST_PATH="$HOME/snap/firefox/common/native_host.py"
         NMH_DIR="$HOME/snap/firefox/common/.mozilla/native-messaging-hosts"
-        mkdir -p "$NMH_DIR"
-        python3 - <<'PY'
-import json, os
-ts_dir = os.environ.get('TS_DIR', '.')
-src = os.path.join(ts_dir, 'firefox', 'tab_share.json')
-dst = os.path.expanduser('~/snap/firefox/common/.mozilla/native-messaging-hosts/tab_share.json')
-m = json.load(open(src))
-m['path'] = os.path.expanduser('~/snap/firefox/common/native_host.py')
-json.dump(m, open(dst, 'w'), indent=2)
-PY
-        
-        mkdir -p "$HOME/snap/firefox/common/tab_share_extension"
-        cp -r "$TS_DIR/firefox/"* "$HOME/snap/firefox/common/tab_share_extension/"
-    fi
-
-    # Standard setup
-    MANIFEST_DIR="$HOME/.mozilla/native-messaging-hosts"
-    mkdir -p "$MANIFEST_DIR"
-    jq --arg path "$TS_DIR/firefox/native_host.py" '.path = $path' \
-      "$TS_DIR/firefox/tab_share.json" > "$MANIFEST_DIR/tab_share.json"
-    
-    echo "1. Open about:debugging#/runtime/this-firefox in Firefox"
-    echo "2. Click 'Load Temporary Add-on'"
-    
-    if [ -d "$HOME/snap/firefox" ]; then
-        echo "3. Select: $HOME/snap/firefox/common/tab_share_extension/manifest.json"
+    elif [ "$(uname)" = "Darwin" ]; then
+        HOST_PATH="$TS_DIR/firefox/native_host.py"
+        NMH_DIR="$HOME/Library/Application Support/Mozilla/NativeMessagingHosts"
     else
-        echo "3. Select: $TS_DIR/firefox/manifest.json"
+        HOST_PATH="$TS_DIR/firefox/native_host.py"
+        NMH_DIR="$HOME/.mozilla/native-messaging-hosts"
+    fi
+    mkdir -p "$NMH_DIR"
+    jq --arg path "$HOST_PATH" '.path = $path' \
+      "$TS_DIR/firefox/tab_share.json" > "$NMH_DIR/tab_share.json"
+    echo "✓ Registered native host in $NMH_DIR"
+
+    # 2. The extension: signed .xpi from the latest release (installs permanently)
+    if [ -n "$SNAP" ]; then XPI_DIR="$HOME/snap/firefox/common"; else XPI_DIR="$TS_DIR/web-ext-artifacts"; fi
+    XPI="$XPI_DIR/tab-share.xpi"
+    mkdir -p "$XPI_DIR"
+    if command -v curl >/dev/null 2>&1 && curl -fsSL -o "$XPI" "$XPI_URL"; then
+        echo "✓ Downloaded signed extension: $XPI"
+        if [ "$(uname)" = "Darwin" ]; then
+            open -a Firefox "$XPI" || true
+        elif command -v firefox >/dev/null 2>&1; then
+            (firefox "$XPI" >/dev/null 2>&1 &) || true
+        fi
+        echo "1. In Firefox, click 'Add' in the install prompt."
+        echo "   (No prompt? Open about:addons > gear icon > 'Install Add-on From File' > $XPI)"
+        echo "2. If you had loaded Tab Share as a temporary add-on before, remove it in about:debugging."
+    else
+        rm -f "$XPI"
+        echo "Could not download the signed extension ($XPI_URL)."
+        echo "Falling back to a temporary add-on (removed when Firefox restarts):"
+        if [ -n "$SNAP" ]; then
+            mkdir -p "$HOME/snap/firefox/common/tab_share_extension"
+            # -L: firefox/policy.json is a symlink to ../policy.json; copy the real file.
+            cp -rL "$TS_DIR/firefox/"* "$HOME/snap/firefox/common/tab_share_extension/"
+            MANIFEST="$HOME/snap/firefox/common/tab_share_extension/manifest.json"
+        else
+            MANIFEST="$TS_DIR/firefox/manifest.json"
+        fi
+        echo "1. Open about:debugging#/runtime/this-firefox in Firefox"
+        echo "2. Click 'Load Temporary Add-on' and select: $MANIFEST"
     fi
     echo ""
     echo "Verify Firefox connection with: curl -s http://localhost:8765/tabs | jq"
