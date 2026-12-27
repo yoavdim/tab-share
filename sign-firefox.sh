@@ -25,6 +25,13 @@ cp "$ROOT/policy.json" "$STAGE/policy.json"
 
 read -r -s -p "AMO API key (user:...): " WEB_EXT_API_KEY; echo
 read -r -s -p "AMO API secret: " WEB_EXT_API_SECRET; echo
+# Drop stray whitespace from pasting; a bad secret fails with "Error decoding signature".
+WEB_EXT_API_KEY="${WEB_EXT_API_KEY//[[:space:]]/}"
+WEB_EXT_API_SECRET="${WEB_EXT_API_SECRET//[[:space:]]/}"
+if [[ "$WEB_EXT_API_KEY" != user:* ]]; then
+  echo "The key should start with 'user:' (did you paste the secret into the key prompt?)" >&2
+  exit 1
+fi
 export WEB_EXT_API_KEY WEB_EXT_API_SECRET
 
 npx -y web-ext@latest sign \
