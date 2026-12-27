@@ -103,7 +103,26 @@ Closes tabs, but only ones matching **all** guards (prevents closing the wrong t
 A concrete `expectGroup` (a real name) with no `tabId`/`url` closes **every tab in that group**.
 Returns `{ ok, closed:[ids], rejected:[{id, why}] }`.
 
-### Read Element Markup by CSS Selector
+### Read Page Content (default read path)
+
+```bash
+curl -s -X POST http://localhost:8765/extract \
+  -H 'Content-Type: application/json' \
+  -d '{"tabId": 12}' | jq .
+```
+
+Returns `url`, `title`, the visible `text` (capped at 20 KB), visible `links` and `buttons`,
+and `inputs` (names and types, never values), from the top frame. Always open; prefer it
+over `/query` for reading a page.
+
+### Super access (`/query`, `/click`, `/eval`)
+
+These three are **off by default** and return `{ "error": "SUPER_ACCESS_OFF: ..." }` until the
+user clicks **Allow 1h** under *Super access* in the Tab Share toolbar popup (badge shows a
+red `SU` while on; it expires after an hour or a browser restart). Only the user can turn it
+on. Don't try to work around it: ask the user to allow it, or fall back to `/extract`.
+
+### Read Element Markup by CSS Selector (super access)
 
 ```bash
 curl -s -X POST http://localhost:8765/query \
@@ -113,6 +132,8 @@ curl -s -X POST http://localhost:8765/query \
 
 - `selector` (**required**): CSS selector to match.
 - `tabId`: tab to read (from `/tabs`); defaults to the active tab.
+- `allFrames`: `true` to search every frame, iframes included; `result` is then a list of
+  `{ frameId, frame, count, items, ready }`, one per frame that matched.
 
 Returns `{ ok, result: { count, items, ready } }`, where `items` is the `outerHTML` of each
 match in document order, taken from the live DOM. Target the narrowest element you need — a
@@ -136,6 +157,23 @@ curl -s -X POST http://localhost:8765/scroll \
 Returns `{ ok, position, ready }` — `position` is `"scrollTop/scrollHeight"`, or
 `"no-match"` when the selector matched nothing.
 
+### Click an Element (super access)
+
+```bash
+curl -s -X POST http://localhost:8765/click \
+  -H 'Content-Type: application/json' \
+  -d '{"tabId": 12, "text": "Save"}' | jq .
+```
+
+- `selector` and/or `text` (at least one): CSS selector (defaults to buttons, links and
+  submit inputs) and visible text / `aria-label` to match, case-insensitive substring.
+- `index`: which match within the frame; `frameIndex`: which matching frame;
+  `frameUrlPrefix`: only frames whose URL starts with this.
+
+Works in iframes and on strict-CSP pages. Clicks in exactly one frame and returns
+`{ ok, result: { clicked, tag, label, frame, frameId, framesWithMatches } }`. Clicking acts as
+the user: confirm with them before clicking anything that submits, sends, deletes or buys.
+
 > **Access:** `localhost` origins and non-browser clients (`curl`) reach every endpoint. Browser requests with no `Origin`, `file://` pages and other websites are denied; pages use `TabShareFetch` (see README) instead.
 
 ## Workflow for Opening Tabs in Groups
@@ -151,3 +189,4 @@ Returns `{ ok, position, ready }` — `position` is `"scrollTop/scrollHeight"`, 
 - If the extension hasn't sent data yet, `/tabs` returns `{}`
 - Timeout responses (504) mean the extension didn't respond within 5 seconds
 - Invalid `cookieStoreId` returns an error from the extension
+- `SUPER_ACCESS_OFF` means `/query`, `/click` or `/eval` needs the user to click **Allow 1h** in the toolbar popup

@@ -155,3 +155,26 @@ document.getElementById("btn-down").addEventListener("click", () => {
     direction: "down",
   });
 });
+
+// ---- Super access (/eval, /click, /query) ------------------------------------------------
+function renderSuperAccess(until) {
+  const on = until && until > Date.now();
+  document.getElementById("super-section").classList.toggle("on", !!on);
+  document.getElementById("super-grant").style.display = on ? "none" : "";
+  document.getElementById("super-revoke").style.display = on ? "" : "none";
+  const st = document.getElementById("super-state");
+  if (on) {
+    const mins = Math.max(1, Math.ceil((until - Date.now()) / 60000));
+    const at = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    st.textContent = `ON for ${mins} min (until ${at}): agents can click, run JS and read raw HTML in your tabs. Off after a restart.`;
+  } else {
+    st.textContent = "Off: agents can list tabs and /extract page text, but not click, run JS or /query raw HTML.";
+  }
+}
+browser.runtime.sendMessage({ type: "superAccessGet" }).then(r => renderSuperAccess(r && r.until)).catch(() => {});
+document.getElementById("super-grant").addEventListener("click", () => {
+  browser.runtime.sendMessage({ type: "superAccessGrant" }).then(r => renderSuperAccess(r && r.until));
+});
+document.getElementById("super-revoke").addEventListener("click", () => {
+  browser.runtime.sendMessage({ type: "superAccessRevoke" }).then(r => renderSuperAccess(r && r.until));
+});

@@ -108,10 +108,30 @@ curl -s -X POST http://localhost:8765/group \
 | `tabUrl` | `string` | Exact URL of the tab to group |
 | `groupName` | `string` | Name of the group (created if it doesn't exist) |
 
-### `POST /query`
+## Super access (`/eval`, `/click`, `/query`)
+
+Three endpoints can run code in a tab or read its raw markup, so they are **off by default**:
+
+| Endpoint | Why it is gated |
+|---|---|
+| `/eval` | Runs arbitrary JavaScript in the page. |
+| `/click` | Acts in the page as you. |
+| `/query` | Returns raw `outerHTML` from any frame, including `<meta>` tokens, hidden elements and `data-*` attributes. |
+
+To allow them, open the Tab Share toolbar popup and click **Allow 1h** under *Super access*.
+The grant lasts one hour, can be revoked from the popup, and is held in memory only, so it is
+off again after a browser or extension restart. While it is on, the toolbar badge shows a red
+`SU`. Only the popup can turn it on; neither the HTTP API nor web pages can.
+
+While it is off, these endpoints return
+`{ "error": "SUPER_ACCESS_OFF: ..." }`. For read-only access, use `/extract`, which stays open:
+it returns the visible text (capped at 20 KB), visible links and buttons, and input names
+(never values), from the top frame only.
+
+### `POST /query` (super access)
 
 Returns the `outerHTML` of every element matching a CSS selector, without the caller
-supplying any JavaScript.
+supplying any JavaScript. Requires [super access](#super-access-eval-click-query).
 
 ```bash
 curl -s -X POST http://localhost:8765/query \
@@ -131,6 +151,7 @@ curl -s -X POST http://localhost:8765/query \
 | ------------| ----------| ---------------------------------------------------------|
 | `selector` | `string` | **Required.** CSS selector to match.                    |
 | `tabId`    | `int`    | Tab to read (from `/tabs`). Defaults to the active tab. |
+| `allFrames` | `bool`  | Search every frame, iframes included. `result` is then a list with one `{ frameId, frame, count, items, ready }` entry per frame that matched. |
 
 `items` holds the serialized markup of each match, in document order, reflecting the live
 DOM after any scripts have run. Attributes come back as authored, so relative URLs stay
@@ -160,8 +181,33 @@ curl -s -X POST http://localhost:8765/scroll \
 Returns `{ ok, position, ready }`, where `position` is `"scrollTop/scrollHeight"`, or
 `"no-match"` when the selector matched nothing.
 
-The host also exposes `/open`, `/navigate`, `/extract`, `/eval`, `/groups`, `/containers`,
-and the safety-gated `/close` (below).
+### `POST /click` (super access)
+
+Clicks an element in the page, in any frame, without running page-world JavaScript, so it
+works on strict-CSP pages where `/eval` fails. Requires
+[super access](#super-access-eval-click-query).
+
+```bash
+curl -s -X POST http://localhost:8765/click \
+  -H 'Content-Type: application/json' \
+  -d '{"tabId": 12, "text": "Save"}' | jq
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `selector` | `string` | CSS selector. Defaults to buttons, links and submit inputs. |
+| `text` | `string` | Visible text, value, `aria-label` or title to match (case-insensitive, substring). |
+| `index` | `int` | Which match to click within the chosen frame (default `0`). |
+| `frameIndex` | `int` | Which matching frame to click in (default: the first). |
+| `frameUrlPrefix` | `string` | Only consider frames whose URL starts with this. |
+| `tabId` / `url` | | Target tab. Defaults to the active tab. |
+
+At least one of `selector` or `text` is required. Disabled and invisible elements are
+skipped. The extension first finds matches in every frame, then clicks in exactly one.
+Returns `{ ok, result: { clicked, tag, label, frame, frameId, framesWithMatches } }`.
+
+The host also exposes `/open`, `/navigate`, `/extract`, `/eval` (super access), `/groups`,
+`/containers`, and the safety-gated `/close` (below).
 
 ### `POST /close` (safety-gated)
 

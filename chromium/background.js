@@ -11,6 +11,41 @@ const IS_FIREFOX = browser.runtime.getManifest().manifest_version === 2;
 let port = null;
 let connecting = false;
 
+// ---- Super access (time-limited gate for /eval, /click and /query) -----------
+// Off by default and after every restart (kept in memory only). Only the toolbar popup
+// (an extension page, never a content script or the HTTP API) can turn it on, for
+// SUPER_ACCESS_MS; it expires on its own. While on, the toolbar badge shows "SU".
+// /query is gated because it returns raw outerHTML from any frame (meta tags, hidden
+// elements, data-* attributes); /extract stays open as the bounded read path.
+const SUPER_ACCESS_MS = 60 * 60 * 1000;
+const SUPER_DENIED = "SUPER_ACCESS_OFF: click 'Allow 1h' under Super access in the Tab Share toolbar popup";
+let superAccessUntil = 0;
+let superAccessTimer = null;
+// MV2 (Firefox) exposes browserAction; MV3 (Chromium) exposes action.
+const toolbarAction = browser.action || browser.browserAction;
+
+function superAccessActive() { return Date.now() < superAccessUntil; }
+
+function refreshSuperAccessBadge() {
+  const on = superAccessActive();
+  toolbarAction.setBadgeText({ text: on ? "SU" : "" }).catch(() => {});
+  if (on) toolbarAction.setBadgeBackgroundColor({ color: "#dc2626" }).catch(() => {});
+  if (superAccessTimer) { clearTimeout(superAccessTimer); superAccessTimer = null; }
+  if (on) superAccessTimer = setTimeout(() => { superAccessUntil = 0; refreshSuperAccessBadge(); },
+                                        superAccessUntil - Date.now() + 50);
+}
+
+function setSuperAccess(untilMs) {
+  superAccessUntil = untilMs;
+  refreshSuperAccessBadge();
+}
+
+// Messages from extension pages only (popup): no sender.tab, same extension id.
+function isExtensionPage(sender) {
+  return !sender.tab && sender.id === browser.runtime.id &&
+         typeof sender.url === "string" && sender.url.startsWith(browser.runtime.getURL(""));
+}
+
 function connect() {
   // Guard against the MV3 connection storm: never open a second native port.
   // A live native-messaging port also keeps the service worker alive, which is
@@ -170,7 +205,7 @@ function queryElements(selector) {
       clone.querySelectorAll("input, textarea, select, script, style").forEach(i => i.remove());
       return clone.outerHTML;
     });
-  return { count: items.length, items: items, ready: document.readyState };
+  return { frame: location.href, count: items.length, items: items, ready: document.readyState };
 }
 
 // Scroll to the bottom of the window, or of the first match's innermost scrollable
@@ -213,15 +248,23 @@ function scrollPage(selector, mode) {
 }
 
 async function handleQuery(msg) {
+  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
   try {
     const tab = await resolveTab(msg);
     if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
     const results = await browser.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: msg.allFrames ? { tabId: tab.id, allFrames: true } : { tabId: tab.id },
       func: queryElements,
       args: [msg.selector],
     });
-    const out = results && results.length ? results[0].result : null;
+    let out;
+    if (msg.allFrames) {
+      // One entry per frame that matched: { frameId, frame (url), count, items, ready }.
+      out = (results || []).map(r => ({ frameId: r.frameId, ...(r.result || {}) }))
+                           .filter(f => f.count || f.error);
+    } else {
+      out = results && results.length ? results[0].result : null;
+    }
     port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, result: out });
   } catch (e) {
     port.postMessage({ type: "result", id: msg.id, error: e.message });
@@ -244,6 +287,79 @@ async function handleScroll(msg) {
   }
 }
 
+// ---- CSP-safe click (/click) -------------------------------------------------
+// Runs in the extension's isolated world in every frame (iframes included), so it
+// works on strict-CSP pages where /eval is blocked. Targets the first element that
+// matches `selector` (optionally filtered by visible `text`, then the `index`-th match)
+// and fires a realistic pointer/mouse sequence plus el.click().
+function clickInFrame(selector, text, index, frameUrlPrefix, dryRun) {
+  try {
+    if (frameUrlPrefix && !location.href.startsWith(frameUrlPrefix)) return null;
+    let els;
+    try { els = [...document.querySelectorAll(selector || "button, [role=button], a, input[type=submit], input[type=button]")]; }
+    catch (e) { return { frame: location.href, error: "invalid selector: " + e.message }; }
+    if (text) {
+      const want = String(text).trim().toLowerCase();
+      els = els.filter(el => {
+        const t = (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").trim().toLowerCase();
+        return t === want || t.includes(want);
+      });
+    }
+    els = els.filter(el => !el.disabled && el.getClientRects().length > 0);
+    if (!els.length) return null;
+    if (dryRun) return { frame: location.href, matches: els.length };
+    const el = els[Math.min(index || 0, els.length - 1)];
+    el.scrollIntoView({ block: "center", inline: "center" });
+    const r = el.getBoundingClientRect();
+    const opts = { bubbles: true, cancelable: true, composed: true, view: window,
+                   clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const t of ["pointerover", "pointerenter", "mouseover", "pointerdown", "mousedown",
+                     "pointerup", "mouseup"]) {
+      const Ctor = t.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new Ctor(t, opts));
+    }
+    el.click();
+    return { frame: location.href, clicked: true, matches: els.length,
+             tag: el.tagName.toLowerCase(),
+             label: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 80) };
+  } catch (e) {
+    return { frame: location.href, error: String(e) };
+  }
+}
+
+async function handleClick(msg) {
+  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
+  try {
+    const tab = await resolveTab(msg);
+    if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
+    if (!msg.selector && !msg.text) {
+      port.postMessage({ type: "result", id: msg.id, error: "selector or text required" }); return;
+    }
+    const args = [msg.selector || null, msg.text || null, msg.index || 0, msg.frameUrlPrefix || null];
+    // Phase 1: find matches in every frame without clicking.
+    const probe = await browser.scripting.executeScript({
+      target: { tabId: tab.id, allFrames: true }, func: clickInFrame, args: [...args, true],
+    });
+    const hits = (probe || []).filter(r => r.result && r.result.matches)
+                              .map(r => ({ frameId: r.frameId, ...r.result }));
+    if (!hits.length) {
+      port.postMessage({ type: "result", id: msg.id, ok: false, tabId: tab.id, url: tab.url,
+                         result: { clicked: 0, error: "no matching element in any frame" } });
+      return;
+    }
+    // Phase 2: click in exactly one frame (the first with a match, unless frameIndex picks another).
+    const target = hits[Math.min(msg.frameIndex || 0, hits.length - 1)];
+    const done = await browser.scripting.executeScript({
+      target: { tabId: tab.id, frameIds: [target.frameId] }, func: clickInFrame, args: [...args, false],
+    });
+    const res = done && done.length ? done[0].result : null;
+    port.postMessage({ type: "result", id: msg.id, ok: !!(res && res.clicked), tabId: tab.id, url: tab.url,
+                       result: { ...res, frameId: target.frameId, framesWithMatches: hits } });
+  } catch (e) {
+    port.postMessage({ type: "result", id: msg.id, error: e.message });
+  }
+}
+
 // MV3 cannot inject arbitrary code strings. We wrap the requested code in a function
 // that evals it in the page world. This requires the page CSP to allow it; on strict-CSP
 // pages /eval may fail — prefer /extract for content scraping.
@@ -257,6 +373,7 @@ function evalInPage(code) {
 }
 
 async function handleEval(msg) {
+  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
   try {
     const tab = await resolveTab(msg);
     if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
@@ -432,6 +549,18 @@ async function handleOpenSidePanel(msg) {
 // popup.html sends getEmbeds to list active opencode sessions, and
 // toggleSidePanel to open/close the panel from the popup button.
 browser.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (req.type === "superAccessGet" && isExtensionPage(sender)) {
+    sendResponse({ until: superAccessActive() ? superAccessUntil : 0 });
+    return;
+  } else if (req.type === "superAccessGrant" && isExtensionPage(sender)) {
+    setSuperAccess(Date.now() + SUPER_ACCESS_MS);
+    sendResponse({ until: superAccessUntil });
+    return;
+  } else if (req.type === "superAccessRevoke" && isExtensionPage(sender)) {
+    setSuperAccess(0);
+    sendResponse({ until: 0 });
+    return;
+  }
   if (req.type === "getEmbeds") {
     const servers = [];
     for (const [p, entry] of embedAuthMap) {
@@ -791,6 +920,7 @@ function handleCommand(msg) {
     case "eval": return handleEval(msg);
     case "query": return handleQuery(msg);
     case "scroll": return handleScroll(msg);
+    case "click": return handleClick(msg);
     case "navigate": return handleNavigate(msg);
     case "extract": return handleExtract(msg);
     case "group": return handleGroup(msg);

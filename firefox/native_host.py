@@ -349,7 +349,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._json_response(400, json.dumps({"error": "selector required"}))
                 return
             msg = {"type": "query", "selector": selector}
-            for k in ("url", "tabId"):
+            for k in ("url", "tabId", "allFrames"):
+                if body.get(k) is not None:
+                    msg[k] = body[k]
+            result = send_and_wait(msg, timeout=45)
+            if result:
+                self._json_response(200, json.dumps(result))
+            else:
+                self._json_response(504, json.dumps({"error": "timeout"}))
+        elif self.path == "/click":
+            # CSP-safe click in any frame (iframes included): the extension finds the
+            # element by selector and/or visible text, then clicks it in exactly one frame.
+            if not body.get("selector") and not body.get("text"):
+                self._json_response(400, json.dumps({"error": "selector or text required"}))
+                return
+            msg = {"type": "click"}
+            for k in ("url", "tabId", "selector", "text", "index", "frameIndex", "frameUrlPrefix"):
                 if body.get(k) is not None:
                     msg[k] = body[k]
             result = send_and_wait(msg, timeout=45)
