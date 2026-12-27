@@ -141,18 +141,25 @@ def _free_port():
 
 
 def _is_healthy(port, password, timeout=1.5):
-    """True if /global/health answers 200. Auth required: OPENCODE_SERVER_PASSWORD
-    protects every endpoint including health, so this must send it too."""
+    """True if the server answers its health endpoint with JSON.
+
+    opencode v2: GET /api/info. v1: GET /global/health. Check v2 first. A JSON
+    content type is required because v2 serves its web app (HTML, 200) for unknown
+    paths such as /global/health, which would otherwise always look healthy.
+    OPENCODE_SERVER_PASSWORD protects the API in both versions, so send it."""
     import base64
     import urllib.request
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/global/health")
     creds = base64.b64encode(f"opencode:{password}".encode()).decode()
-    req.add_header("Authorization", f"Basic {creds}")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status == 200
-    except Exception:
-        return False
+    for path in ("/api/info", "/global/health"):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+        req.add_header("Authorization", f"Basic {creds}")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                if r.status == 200 and "json" in (r.headers.get("Content-Type") or ""):
+                    return True
+        except Exception:
+            pass
+    return False
 
 
 def _start_embed_server(real_path):

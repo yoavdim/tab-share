@@ -497,6 +497,12 @@ const embedAuthMap = new Map(); // port (number) -> {password, tabId}
 // where the Python script responds before sidepanel.html finishes loading.
 let latestOpencodePort = null;
 
+// base64url("opencode:<password>"), the value opencode v2 expects in ?auth_token=.
+function opencodeAuthToken(password) {
+  const bytes = new TextEncoder().encode(`opencode:${password}`);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 // Open the opencode side panel for the requesting tab.
 async function handleOpenSidePanel(msg) {
   const logToTab = (m) => {
@@ -524,8 +530,10 @@ async function handleOpenSidePanel(msg) {
       openPromise = browser.sidebarAction.open().catch(()=>{});
     }
 
-    // Set options globally (no tabId) so it persists across tab switches
-    await browser.sidePanel.setOptions({ path, enabled: true });
+    // Set options globally (no tabId) so it persists across tab switches.
+    // Firefox has no sidePanel API (it uses sidebarAction); the sidebar page polls
+    // getOpencodePort instead.
+    if (browser.sidePanel) await browser.sidePanel.setOptions({ path, enabled: true });
     
     if (openPromise) {
       await openPromise;
@@ -587,6 +595,12 @@ browser.runtime.onMessage.addListener((req, sender, sendResponse) => {
     sendResponse({ ok: true });
   } else if (req.type === "getOpencodePort") {
     sendResponse({ port: latestOpencodePort });
+  } else if (req.type === "getOpencodeAuthToken" && isExtensionPage(sender)) {
+    // opencode v2's web app reads ?auth_token=<base64url("opencode:<password>")> on first
+    // load, strips it from the URL, and sends it as Basic auth on its API calls. v1 ignores
+    // it and is served by onAuthRequired below. Extension pages (the side panel) only.
+    const entry = embedAuthMap.get(parseInt(req.port, 10));
+    sendResponse({ authToken: entry ? opencodeAuthToken(entry.password) : null });
   } else if (req.type === "getTimerTabs" && !sender.tab) {
     handleGetTimerTabs(req).then(timerTabs => sendResponse({ timerTabs }));
     return true;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tab Share",
-  "version": "2.13",
+  "version": "2.14",
   "description": "Share and manage tabs via local HTTP API",
   "permissions": ["tabs", "tabGroups", "nativeMessaging", "scripting", "alarms", "webRequest", "webRequestAuthProvider", "sidePanel"],
   "host_permissions": ["<all_urls>"],

@@ -1,13 +1,20 @@
-function redirect(port) {
+async function redirect(port) {
   if (port >= 1 && port <= 65535) {
-    document.getElementById('loading').style.display = 'none';
     const frame = document.getElementById('frame');
     const targetUrl = 'http://127.0.0.1:' + port + '/';
     // Only set src if it's not already pointing to the same server
     // (We use startsWith to allow for any inner paths the user navigated to)
     if (!frame.src.startsWith(targetUrl)) {
-      frame.src = targetUrl;
+      // opencode v2 signs in from ?auth_token= (and removes it from the URL right away);
+      // v1 ignores it and gets Basic auth through the background's onAuthRequired.
+      let authToken = null;
+      try {
+        const r = await browser.runtime.sendMessage({ type: "getOpencodeAuthToken", port });
+        authToken = r && r.authToken;
+      } catch (e) {}
+      frame.src = authToken ? targetUrl + '?auth_token=' + encodeURIComponent(authToken) : targetUrl;
     }
+    document.getElementById('loading').style.display = 'none';
     frame.style.display = 'block';
   }
 }
