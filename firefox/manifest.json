@@ -16,10 +16,11 @@
   "background": {
     "scripts": ["background.js"]
   },
-  "applications": {
+  "browser_specific_settings": {
     "gecko": {
-      "id": "tab-share@local",
-      "strict_min_version": "138.0"
+      "id": "tab-share@yoavdim.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
     }
   },
   "content_scripts": [

@@ -34,7 +34,7 @@ extension and its skill travel together. See [Kiro skill](#kiro-skill) below.
 
 | Folder | Browser | Extension ID | Port |
 |---|---|---|---|
-| [`firefox/`](firefox/)   | Firefox (MV2)   | `tab-share@local` | **8765** |
+| [`firefox/`](firefox/)   | Firefox (MV2)   | `tab-share@yoavdim.github.io` | **8765** |
 | [`chromium/`](chromium/) | Chromium (MV3)  | assigned at load time     | **8766** |
 
 Different ports let both browsers run at the same time.
@@ -236,7 +236,7 @@ The HTTP API and `native_host.py` are identical across both versions. The skills
 
 | Area | Firefox | Chromium |
 |---|---|---|
-| Manifest | MV2, `applications.gecko` | MV3, `service_worker` |
+| Manifest | MV2, `browser_specific_settings.gecko` | MV3, `service_worker` |
 | API namespace | `browser.*` (promises) | `chrome.*` (promises) |
 | Page extraction | `tabs.executeScript({code})` | `chrome.scripting.executeScript({func})` |
 | `/eval` | arbitrary code string | injected via `world:"MAIN"`; may fail on strict-CSP pages |

@@ -13,7 +13,7 @@ There are two builds:
 
 | Folder | Browser | Extension ID | Port |
 |---|---|---|---|
-| `firefox/`  | Firefox (MV2)   | `tab-share@local` | **8765** |
+| `firefox/`  | Firefox (MV2)   | `tab-share@yoavdim.github.io` | **8765** |
 | `chromium/` | Chromium (MV3)  | assigned at load time     | **8766** |
 
 Different ports let both browsers run at the same time. The skills default to Firefox
@@ -235,7 +235,7 @@ appear in the available skills.
 install.sh                      interactive setup script (detects Snap, clones repo if needed)
 
 firefox/                        Firefox MV2 build
-  manifest.json                 extension manifest (id: tab-share@local)
+  manifest.json                 extension manifest (id: tab-share@yoavdim.github.io)
   background.js                 connects to native host; exposes tabs/groups/open/navigate/extract/eval/group/close
   native_host.py                stdio<->HTTP bridge, serves :8765 (newest-wins singleton)
   tab_share.json                native-messaging manifest template (allowed_extensions)
