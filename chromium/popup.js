@@ -160,15 +160,17 @@ document.getElementById("btn-down").addEventListener("click", () => {
 function renderSuperAccess(until) {
   const on = until && until > Date.now();
   document.getElementById("super-section").classList.toggle("on", !!on);
+  document.getElementById("super-title").textContent = on ? "🔓 Super access" : "🔒 Super access";
   document.getElementById("super-grant").style.display = on ? "none" : "";
   document.getElementById("super-revoke").style.display = on ? "" : "none";
   const st = document.getElementById("super-state");
   if (on) {
     const mins = Math.max(1, Math.ceil((until - Date.now()) / 60000));
     const at = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    st.textContent = `ON for ${mins} min (until ${at}): agents can click, run JS and read raw HTML in your tabs. Off after a restart.`;
+    document.getElementById("super-pill").textContent = `ON · ${mins} min`;
+    st.textContent = `On: /eval, /click and /query allowed until ${at}`;
   } else {
-    st.textContent = "Off: agents can list tabs and /extract page text, but not click, run JS or /query raw HTML.";
+    st.textContent = "Off: /eval, /click and /query are blocked.";
   }
 }
 browser.runtime.sendMessage({ type: "superAccessGet" }).then(r => renderSuperAccess(r && r.until)).catch(() => {});

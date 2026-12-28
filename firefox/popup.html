@@ -63,12 +63,16 @@
     .opencode-header h3 { margin: 0; font-size: 14px; flex: 1; }
     .no-servers { color: #999; font-style: italic; font-size: 12px; margin-top: 4px; }
 
-    /* ---- Super access section ---- */
-    .super-section { margin-top: 10px; padding: 8px; border: 1px solid #ddd; border-radius: 6px; }
-    .super-section.on { border-color: #dc2626; background: #fef2f2; }
-    .super-row { display: flex; align-items: center; gap: 6px; }
-    .super-row .label { flex: 1; font-weight: 600; }
-    #super-state { font-size: 12px; color: #666; margin-top: 4px; }
+    /* ---- Super access section (same layout as Timers / OpenCode) ---- */
+    .super-section { margin-top: 12px; border-top: 1px solid #ddd; padding-top: 8px; }
+    .super-header { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .super-header h3 { margin: 0; font-size: 14px; flex: 1; }
+    .super-pill {
+      display: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px;
+      background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; letter-spacing: 0.3px;
+    }
+    .super-section.on .super-pill { display: inline-block; }
+    #super-state { font-size: 12px; color: #666; }
     .super-section.on #super-state { color: #991b1b; }
   </style>
 </head>
@@ -85,12 +89,13 @@
 
   <!-- Super access: time-limited gate for /eval, /click and /query (off after every restart) -->
   <section class="super-section" id="super-section">
-    <div class="super-row">
-      <span class="label">🔓 Super access (<code>/eval</code>, <code>/click</code>, <code>/query</code>)</span>
-      <button class="timer-hdr-btn" id="super-grant" title="Let local agents run JS, click and read raw HTML in your tabs for 1 hour">Allow 1h</button>
+    <div class="super-header">
+      <h3 id="super-title">🔒 Super access</h3>
+      <span class="super-pill" id="super-pill">ON</span>
+      <button class="timer-hdr-btn" id="super-grant" title="Let local agents use /eval, /click and /query in your tabs for 1 hour">Allow 1h</button>
       <button class="timer-hdr-btn" id="super-revoke" title="Turn super access off now" style="display:none">Revoke</button>
     </div>
-    <div id="super-state">Off: agents can list tabs and /extract page text, but not click, run JS or /query raw HTML.</div>
+    <div id="super-state">Off: /eval, /click and /query are blocked.</div>
   </section>
 
   <!-- TabTimer section -->
