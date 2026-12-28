@@ -115,9 +115,9 @@ Returns `url`, `title`, the visible `text` (capped at 20 KB), visible `links` an
 and `inputs` (names and types, never values), from the top frame. Always open; prefer it
 over `/query` for reading a page.
 
-### Super access (`/query`, `/click`, `/eval`)
+### Super access (`/query`, `/click`, `/eval`, `/screenshot`)
 
-These three are **off by default** and return `{ "error": "SUPER_ACCESS_OFF: ..." }` until the
+These are **off by default** and return `{ "error": "SUPER_ACCESS_OFF: ..." }` until the
 user clicks **Allow 1h** under *Super access* in the Tab Share toolbar popup (badge shows a
 red `SU` while on; it expires after an hour or a browser restart). Only the user can turn it
 on. Don't try to work around it: ask the user to allow it, or fall back to `/extract`.
@@ -174,7 +174,23 @@ Works in iframes and on strict-CSP pages. Clicks in exactly one frame and return
 `{ ok, result: { clicked, tag, label, frame, frameId, framesWithMatches } }`. Clicking acts as
 the user: confirm with them before clicking anything that submits, sends, deletes or buys.
 
-> **Access:** `localhost` origins and non-browser clients (`curl`) reach every endpoint. Browser requests with no `Origin`, `file://` pages and other websites are denied; pages use `TabShareFetch` (see README) instead.
+> **Access:** only non-browser clients (`curl`, agents) reach the API. Any request with an `Origin` (websites, `localhost` pages, `file://`, `null`, extensions) and any browser request without an `Origin` gets 403; pages use `TabShareFetch` (see README) instead.
+
+### Screenshot a Tab (super access)
+
+```bash
+curl -s -X POST http://localhost:8765/screenshot \
+  -H 'Content-Type: application/json' \
+  -d '{"tabId": 12}' -o /tmp/shot.png
+```
+
+- `format`: `"png"` (default) or `"jpeg"` with `quality` 1–100.
+- `fullPage`: `true` for the whole document (Firefox only).
+- `as`: `"json"` returns `{ ok, dataUrl, ... }` instead of the image bytes.
+
+The body is the image; errors come back as JSON, so check the file isn't a JSON error
+(`file /tmp/shot.png`). Read the saved image to look at it. On Chromium only the active tab
+of a window can be captured.
 
 ## Workflow for Opening Tabs in Groups
 
@@ -189,4 +205,4 @@ the user: confirm with them before clicking anything that submits, sends, delete
 - If the extension hasn't sent data yet, `/tabs` returns `{}`
 - Timeout responses (504) mean the extension didn't respond within 5 seconds
 - Invalid `cookieStoreId` returns an error from the extension
-- `SUPER_ACCESS_OFF` means `/query`, `/click` or `/eval` needs the user to click **Allow 1h** in the toolbar popup
+- `SUPER_ACCESS_OFF` means `/query`, `/click`, `/eval` or `/screenshot` needs the user to click **Allow 1h** in the toolbar popup

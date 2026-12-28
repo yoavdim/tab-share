@@ -87,15 +87,15 @@
     <div class="endpoint"><span class="method">GET</span> <code>/tabs</code> — list open tabs</div>
   </section>
 
-  <!-- Super access: time-limited gate for /eval, /click and /query (off after every restart) -->
+  <!-- Super access: time-limited gate for /eval, /click, /query and /screenshot (off after every restart) -->
   <section class="super-section" id="super-section">
     <div class="super-header">
       <h3 id="super-title">🔒 Super access</h3>
       <span class="super-pill" id="super-pill">ON</span>
-      <button class="timer-hdr-btn" id="super-grant" title="Let local agents use /eval, /click and /query in your tabs for 1 hour">Allow 1h</button>
+      <button class="timer-hdr-btn" id="super-grant" title="Let local agents use /eval, /click, /query and /screenshot in your tabs for 1 hour">Allow 1h</button>
       <button class="timer-hdr-btn" id="super-revoke" title="Turn super access off now" style="display:none">Revoke</button>
     </div>
-    <div id="super-state">Off: /eval, /click and /query are blocked.</div>
+    <div id="super-state">Off: /eval, /click, /query and /screenshot are blocked.</div>
   </section>
 
   <!-- TabTimer section -->

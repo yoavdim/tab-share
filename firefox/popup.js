@@ -168,9 +168,9 @@ function renderSuperAccess(until) {
     const mins = Math.max(1, Math.ceil((until - Date.now()) / 60000));
     const at = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     document.getElementById("super-pill").textContent = `ON · ${mins} min`;
-    st.textContent = `On: /eval, /click and /query allowed until ${at}`;
+    st.textContent = `On: /eval, /click, /query, /screenshot until ${at}`;
   } else {
-    st.textContent = "Off: /eval, /click and /query are blocked.";
+    st.textContent = "Off: /eval, /click, /query and /screenshot are blocked.";
   }
 }
 browser.runtime.sendMessage({ type: "superAccessGet" }).then(r => renderSuperAccess(r && r.until)).catch(() => {});

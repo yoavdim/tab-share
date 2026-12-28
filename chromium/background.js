@@ -11,7 +11,7 @@ const IS_FIREFOX = browser.runtime.getManifest().manifest_version === 2;
 let port = null;
 let connecting = false;
 
-// ---- Super access (time-limited gate for /eval, /click and /query) -----------
+// ---- Super access (gate for /eval, /click, /query and /screenshot) -----------
 // Off by default and after every restart (kept in memory only). Only the toolbar popup
 // (an extension page, never a content script or the HTTP API) can turn it on, for
 // SUPER_ACCESS_MS; it expires on its own. While on, the toolbar badge shows "SU".
@@ -355,6 +355,43 @@ async function handleClick(msg) {
     const res = done && done.length ? done[0].result : null;
     port.postMessage({ type: "result", id: msg.id, ok: !!(res && res.clicked), tabId: tab.id, url: tab.url,
                        result: { ...res, frameId: target.frameId, framesWithMatches: hits } });
+  } catch (e) {
+    port.postMessage({ type: "result", id: msg.id, error: e.message });
+  }
+}
+
+// ---- /screenshot (super access) -------------------------------------------
+// Firefox: tabs.captureTab works on any tab, and fullPage captures the whole document.
+// Chromium: only tabs.captureVisibleTab exists, so the tab must be the active one in
+// its window, and fullPage isn't available.
+async function handleScreenshot(msg) {
+  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
+  try {
+    const tab = await resolveTab(msg);
+    if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
+    const format = msg.format === "jpeg" ? "jpeg" : "png";
+    const opts = { format };
+    if (format === "jpeg") opts.quality = Math.min(100, Math.max(1, parseInt(msg.quality, 10) || 80));
+    let dataUrl;
+    if (browser.tabs.captureTab) {
+      if (msg.fullPage) {
+        const [r] = await browser.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            const d = document.documentElement, b = document.body;
+            return { w: Math.max(d.scrollWidth, b ? b.scrollWidth : 0),
+                     h: Math.max(d.scrollHeight, b ? b.scrollHeight : 0) };
+          },
+        });
+        opts.rect = { x: 0, y: 0, width: r.result.w, height: r.result.h };
+      }
+      dataUrl = await browser.tabs.captureTab(tab.id, opts);
+    } else {
+      if (msg.fullPage) throw new Error("fullPage is only supported on Firefox");
+      if (!tab.active) throw new Error("On Chromium only the active tab of a window can be captured; activate it first (e.g. /open or /navigate)");
+      dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, opts);
+    }
+    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, format, dataUrl });
   } catch (e) {
     port.postMessage({ type: "result", id: msg.id, error: e.message });
   }
@@ -935,6 +972,7 @@ function handleCommand(msg) {
     case "query": return handleQuery(msg);
     case "scroll": return handleScroll(msg);
     case "click": return handleClick(msg);
+    case "screenshot": return handleScreenshot(msg);
     case "navigate": return handleNavigate(msg);
     case "extract": return handleExtract(msg);
     case "group": return handleGroup(msg);

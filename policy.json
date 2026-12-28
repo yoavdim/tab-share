@@ -9,13 +9,13 @@
 
   "surfaces": {
     "rest_api": {
-      "allowed_origins": ["extension"],
+      "allowed_origins": [],
       "allow_no_origin_non_browser": true,
       "endpoints": [
         "GET /tabs", "GET /groups", "GET /containers", "GET /active",
         "GET /timertabs", "GET /timeraction",
         "POST /open", "POST /group", "POST /eval", "POST /query",
-        "POST /scroll", "POST /click", "POST /navigate", "POST /extract", "POST /close",
+        "POST /scroll", "POST /click", "POST /screenshot", "POST /navigate", "POST /extract", "POST /close",
         "POST /timertabs"
       ]
     },

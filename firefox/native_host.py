@@ -66,7 +66,8 @@ PORT = 8766 if is_chrome else 8765
 #   - No Origin header is accepted only from NON-browser clients (curl, agents, etc.).
 #     A request that identifies itself as a browser (User-Agent: Mozilla/...) but
 #     carries no Origin is blocked.
-#   - The extension origin ((chrome|moz)-extension://...) is allowed.
+#   - Every Origin is blocked: websites, localhost pages, file:// and extensions.
+#     They use the page API (content.js TabShareFetch) instead.
 #   - Every other origin (localhost web apps, file://, public websites) is blocked.
 # Web pages talk to the extension through content.js's TabShareFetch() instead.
 _ALLOWED_ORIGIN_RE = re.compile(r"^((chrome|moz)-extension://[a-zA-Z0-9_-]+)$")
@@ -393,6 +394,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._json_response(200, json.dumps(result))
             else:
                 self._json_response(504, json.dumps({"error": "timeout"}))
+        elif self.path == "/screenshot":
+            # Capture a tab as PNG/JPEG (super access). Returns the image bytes by default
+            # (curl -o shot.png), or JSON with a data: URL when "as" is "json".
+            msg = {"type": "screenshot"}
+            for k in ("url", "tabId", "format", "quality", "fullPage"):
+                if body.get(k) is not None:
+                    msg[k] = body[k]
+            result = send_and_wait(msg, timeout=45)
+            if not result:
+                self._json_response(504, json.dumps({"error": "timeout"}))
+            elif result.get("dataUrl") and body.get("as") != "json":
+                import base64
+                header, _, b64 = result["dataUrl"].partition(",")
+                mime = header[5:].split(";")[0] or "image/png"   # "data:image/png;base64"
+                self._binary_response(200, mime, base64.b64decode(b64))
+            else:
+                self._json_response(200, json.dumps(result))
         elif self.path == "/scroll":
             # Scroll the window (no selector) or a lazy-list container (selector),
             # optionally mode="wiggle" to restart a stalled lazy-loader.
@@ -473,6 +491,14 @@ class Handler(BaseHTTPRequestHandler):
         self._cors_headers()
         self.end_headers()
 
+    def _binary_response(self, code, content_type, data):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(data)
+
     def _json_response(self, code, data):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -481,13 +507,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data.encode() if isinstance(data, str) else data)
 
     def _request_allowed(self):
-        """Access policy (see top of file): localhost/extension origin, or a non-browser client
+        """Access policy (see top of file): only a non-browser client
         that sends no Origin. A browser-looking User-Agent with no Origin is rejected,
         as is every other Origin (null / file:// / public sites)."""
         origin = self.headers.get("Origin")
         if origin is None:
             return not _BROWSER_UA_RE.search(self.headers.get("User-Agent") or "")
-        return bool(_ALLOWED_ORIGIN_RE.match(origin))
+        # Any Origin (websites, localhost pages, file://, extensions) is rejected:
+        # pages and extensions go through the page API (TabShareFetch) instead.
+        return False
 
     def _gate(self):
         """True if the request may proceed; otherwise responds 403 and returns False."""
@@ -506,8 +534,8 @@ class Handler(BaseHTTPRequestHandler):
         # Only allowed origins ever get CORS headers; everyone else is rejected by
         # _gate() and the browser blocks the read for lack of ACAO.
         origin = self.headers.get("Origin")
-        if origin is None or not _ALLOWED_ORIGIN_RE.match(origin):
-            return
+        # No Origin is ever allowed (see _request_allowed), so never send CORS headers.
+        return
         self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")

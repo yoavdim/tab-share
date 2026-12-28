@@ -108,15 +108,16 @@ curl -s -X POST http://localhost:8765/group \
 | `tabUrl` | `string` | Exact URL of the tab to group |
 | `groupName` | `string` | Name of the group (created if it doesn't exist) |
 
-## Super access (`/eval`, `/click`, `/query`)
+## Super access (`/eval`, `/click`, `/query`, `/screenshot`)
 
-Three endpoints can run code in a tab or read its raw markup, so they are **off by default**:
+These endpoints can run code in a tab, act in it, or read its raw content, so they are **off by default**:
 
 | Endpoint | Why it is gated |
 |---|---|
 | `/eval` | Runs arbitrary JavaScript in the page. |
 | `/click` | Acts in the page as you. |
 | `/query` | Returns raw `outerHTML` from any frame, including `<meta>` tokens, hidden elements and `data-*` attributes. |
+| `/screenshot` | Returns an image of the tab, including anything visible in it. |
 
 To allow them, open the Tab Share toolbar popup and click **Allow 1h** under *Super access*.
 The grant lasts one hour, can be revoked from the popup, and is held in memory only, so it is
@@ -131,7 +132,7 @@ it returns the visible text (capped at 20 KB), visible links and buttons, and in
 ### `POST /query` (super access)
 
 Returns the `outerHTML` of every element matching a CSS selector, without the caller
-supplying any JavaScript. Requires [super access](#super-access-eval-click-query).
+supplying any JavaScript. Requires [super access](#super-access-eval-click-query-screenshot).
 
 ```bash
 curl -s -X POST http://localhost:8765/query \
@@ -185,7 +186,7 @@ Returns `{ ok, position, ready }`, where `position` is `"scrollTop/scrollHeight"
 
 Clicks an element in the page, in any frame, without running page-world JavaScript, so it
 works on strict-CSP pages where `/eval` fails. Requires
-[super access](#super-access-eval-click-query).
+[super access](#super-access-eval-click-query-screenshot).
 
 ```bash
 curl -s -X POST http://localhost:8765/click \
@@ -205,6 +206,29 @@ curl -s -X POST http://localhost:8765/click \
 At least one of `selector` or `text` is required. Disabled and invisible elements are
 skipped. The extension first finds matches in every frame, then clicks in exactly one.
 Returns `{ ok, result: { clicked, tag, label, frame, frameId, framesWithMatches } }`.
+
+### `POST /screenshot` (super access)
+
+Captures a tab as an image. Requires [super access](#super-access-eval-click-query-screenshot).
+
+```bash
+curl -s -X POST http://localhost:8765/screenshot \
+  -H 'Content-Type: application/json' \
+  -d '{"tabId": 12}' -o shot.png
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `tabId` / `url` | | Target tab. Defaults to the active tab. |
+| `format` | `string` | `"png"` (default) or `"jpeg"`. |
+| `quality` | `int` | JPEG quality, 1–100 (default 80). |
+| `fullPage` | `bool` | Capture the whole document instead of the visible viewport. **Firefox only.** |
+| `as` | `string` | `"json"` returns `{ ok, tabId, url, format, dataUrl }` instead of the image bytes. |
+
+By default the response body is the image itself (`Content-Type: image/png` or
+`image/jpeg`); errors come back as JSON. Firefox can capture any tab, including background
+ones. Chromium can only capture the **active tab of its window**: activate it first, or you
+get an error.
 
 The host also exposes `/open`, `/navigate`, `/extract`, `/eval` (super access), `/groups`,
 `/containers`, and the safety-gated `/close` (below).
