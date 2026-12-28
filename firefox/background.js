@@ -19,8 +19,16 @@ let connecting = false;
 // elements, data-* attributes); /extract stays open as the bounded read path.
 const SUPER_ACCESS_MS = 60 * 60 * 1000;
 const SUPER_DENIED = "SUPER_ACCESS_OFF: click 'Allow 1h' under Super access in the Tab Share toolbar popup";
+const SUPER_TOKEN_DENIED = "SUPER_TOKEN_INVALID: send the 4-letter code shown in the Tab Share popup as the super_token header";
+// This many wrong tokens during one grant turn super access off (and drop the token), so a
+// local process can't just try all 24^4 codes. Correct tokens don't reset the count; a new
+// grant (Allow) does. Extend keeps it.
+const SUPER_TOKEN_MAX_FAILURES = 5;
+const SUPER_TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";   // no I / O (look like 1 / 0)
 let superAccessUntil = 0;
 let superAccessTimer = null;
+let superToken = null;          // 4 letters, shown in the popup while super access is on
+let superTokenFailures = 0;
 // MV2 (Firefox) exposes browserAction; MV3 (Chromium) exposes action.
 const toolbarAction = browser.action || browser.browserAction;
 
@@ -31,14 +39,49 @@ function refreshSuperAccessBadge() {
   toolbarAction.setBadgeText({ text: on ? "SU" : "" }).catch(() => {});
   if (on) toolbarAction.setBadgeBackgroundColor({ color: "#dc2626" }).catch(() => {});
   if (superAccessTimer) { clearTimeout(superAccessTimer); superAccessTimer = null; }
-  if (on) superAccessTimer = setTimeout(() => { superAccessUntil = 0; refreshSuperAccessBadge(); },
+  if (on) superAccessTimer = setTimeout(() => { setSuperAccess(0); },
                                         superAccessUntil - Date.now() + 50);
+}
+
+function newSuperToken() {
+  const n = SUPER_TOKEN_ALPHABET.length, out = [];
+  const buf = new Uint8Array(1);
+  while (out.length < 4) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < 256 - (256 % n)) out.push(SUPER_TOKEN_ALPHABET[buf[0] % n]);  // no modulo bias
+  }
+  return out.join("");
 }
 
 function setSuperAccess(untilMs) {
   superAccessUntil = untilMs;
+  if (!untilMs) { superToken = null; superTokenFailures = 0; }
   refreshSuperAccessBadge();
 }
+
+function superAccessState() {
+  return superAccessActive() ? { until: superAccessUntil, token: superToken } : { until: 0, token: null };
+}
+
+// Gate for /eval, /click, /query, /screenshot: super access on AND the request's
+// super_token header (forwarded by the host as msg.superToken) matches. Answers the
+// request itself and returns true when denied.
+function superDenied(msg) {
+  if (!superAccessActive()) {
+    port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED });
+    return true;
+  }
+  const given = typeof msg.superToken === "string" ? msg.superToken.trim().toUpperCase() : "";
+  if (given !== superToken) {
+    if (++superTokenFailures >= SUPER_TOKEN_MAX_FAILURES) setSuperAccess(0);
+    port.postMessage({ type: "result", id: msg.id, error: SUPER_TOKEN_DENIED });
+    return true;
+  }
+  return false;
+}
+
+// When super access will be revoked, for the host's super_until response header.
+function superUntilIso() { return new Date(superAccessUntil).toISOString(); }
 
 // Messages from extension pages only (popup): no sender.tab, same extension id.
 function isExtensionPage(sender) {
@@ -248,7 +291,7 @@ function scrollPage(selector, mode) {
 }
 
 async function handleQuery(msg) {
-  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
+  if (superDenied(msg)) return;
   try {
     const tab = await resolveTab(msg);
     if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
@@ -265,7 +308,7 @@ async function handleQuery(msg) {
     } else {
       out = results && results.length ? results[0].result : null;
     }
-    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, result: out });
+    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, result: out, superUntil: superUntilIso() });
   } catch (e) {
     port.postMessage({ type: "result", id: msg.id, error: e.message });
   }
@@ -328,7 +371,7 @@ function clickInFrame(selector, text, index, frameUrlPrefix, dryRun) {
 }
 
 async function handleClick(msg) {
-  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
+  if (superDenied(msg)) return;
   try {
     const tab = await resolveTab(msg);
     if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
@@ -353,7 +396,7 @@ async function handleClick(msg) {
       target: { tabId: tab.id, frameIds: [target.frameId] }, func: clickInFrame, args: [...args, false],
     });
     const res = done && done.length ? done[0].result : null;
-    port.postMessage({ type: "result", id: msg.id, ok: !!(res && res.clicked), tabId: tab.id, url: tab.url,
+    port.postMessage({ type: "result", id: msg.id, ok: !!(res && res.clicked), tabId: tab.id, url: tab.url, superUntil: superUntilIso(),
                        result: { ...res, frameId: target.frameId, framesWithMatches: hits } });
   } catch (e) {
     port.postMessage({ type: "result", id: msg.id, error: e.message });
@@ -365,7 +408,7 @@ async function handleClick(msg) {
 // Chromium: only tabs.captureVisibleTab exists, so the tab must be the active one in
 // its window, and fullPage isn't available.
 async function handleScreenshot(msg) {
-  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
+  if (superDenied(msg)) return;
   try {
     const tab = await resolveTab(msg);
     if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
@@ -391,7 +434,7 @@ async function handleScreenshot(msg) {
       if (!tab.active) throw new Error("On Chromium only the active tab of a window can be captured; activate it first (e.g. /open or /navigate)");
       dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, opts);
     }
-    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, format, dataUrl });
+    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, format, dataUrl, superUntil: superUntilIso() });
   } catch (e) {
     port.postMessage({ type: "result", id: msg.id, error: e.message });
   }
@@ -410,7 +453,7 @@ function evalInPage(code) {
 }
 
 async function handleEval(msg) {
-  if (!superAccessActive()) { port.postMessage({ type: "result", id: msg.id, error: SUPER_DENIED }); return; }
+  if (superDenied(msg)) return;
   try {
     const tab = await resolveTab(msg);
     if (!tab) { port.postMessage({ type: "result", id: msg.id, error: "No target tab" }); return; }
@@ -421,7 +464,7 @@ async function handleEval(msg) {
       args: [msg.code],
     });
     const out = results && results.length ? results[0].result : null;
-    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, result: out });
+    port.postMessage({ type: "result", id: msg.id, ok: true, tabId: tab.id, url: tab.url, result: out, superUntil: superUntilIso() });
   } catch (e) {
     port.postMessage({ type: "result", id: msg.id, error: e.message });
   }
@@ -595,15 +638,22 @@ async function handleOpenSidePanel(msg) {
 // toggleSidePanel to open/close the panel from the popup button.
 browser.runtime.onMessage.addListener((req, sender, sendResponse) => {
   if (req.type === "superAccessGet" && isExtensionPage(sender)) {
-    sendResponse({ until: superAccessActive() ? superAccessUntil : 0 });
+    sendResponse(superAccessState());
     return;
   } else if (req.type === "superAccessGrant" && isExtensionPage(sender)) {
+    superToken = newSuperToken();
+    superTokenFailures = 0;
     setSuperAccess(Date.now() + SUPER_ACCESS_MS);
-    sendResponse({ until: superAccessUntil });
+    sendResponse(superAccessState());
+    return;
+  } else if (req.type === "superAccessExtend" && isExtensionPage(sender)) {
+    // Restart the hour, keep the same token.
+    if (superAccessActive()) setSuperAccess(Date.now() + SUPER_ACCESS_MS);
+    sendResponse(superAccessState());
     return;
   } else if (req.type === "superAccessRevoke" && isExtensionPage(sender)) {
     setSuperAccess(0);
-    sendResponse({ until: 0 });
+    sendResponse(superAccessState());
     return;
   }
   if (req.type === "getEmbeds") {

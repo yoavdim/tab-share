@@ -157,26 +157,30 @@ document.getElementById("btn-down").addEventListener("click", () => {
 });
 
 // ---- Super access (/eval, /click, /query) ------------------------------------------------
-function renderSuperAccess(until) {
+function renderSuperAccess(state) {
+  const until = state && state.until, token = state && state.token;
   const on = until && until > Date.now();
   document.getElementById("super-section").classList.toggle("on", !!on);
   document.getElementById("super-title").textContent = on ? "🔓 Super access" : "🔒 Super access";
   document.getElementById("super-grant").style.display = on ? "none" : "";
+  document.getElementById("super-extend").style.display = on ? "" : "none";
   document.getElementById("super-revoke").style.display = on ? "" : "none";
   const st = document.getElementById("super-state");
+  st.textContent = "";
   if (on) {
     const mins = Math.max(1, Math.ceil((until - Date.now()) / 60000));
     const at = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     document.getElementById("super-pill").textContent = `ON · ${mins} min`;
-    st.textContent = `On: /eval, /click, /query, /screenshot until ${at}`;
+    const code = document.createElement("span");
+    code.className = "super-code";
+    code.textContent = token || "????";
+    st.append("Code ", code, ` · until ${at}`);
   } else {
     st.textContent = "Off: /eval, /click, /query and /screenshot are blocked.";
   }
 }
-browser.runtime.sendMessage({ type: "superAccessGet" }).then(r => renderSuperAccess(r && r.until)).catch(() => {});
-document.getElementById("super-grant").addEventListener("click", () => {
-  browser.runtime.sendMessage({ type: "superAccessGrant" }).then(r => renderSuperAccess(r && r.until));
-});
-document.getElementById("super-revoke").addEventListener("click", () => {
-  browser.runtime.sendMessage({ type: "superAccessRevoke" }).then(r => renderSuperAccess(r && r.until));
-});
+const superMsg = (type) => browser.runtime.sendMessage({ type }).then(renderSuperAccess).catch(() => {});
+superMsg("superAccessGet");
+document.getElementById("super-grant").addEventListener("click", () => superMsg("superAccessGrant"));
+document.getElementById("super-extend").addEventListener("click", () => superMsg("superAccessExtend"));
+document.getElementById("super-revoke").addEventListener("click", () => superMsg("superAccessRevoke"));

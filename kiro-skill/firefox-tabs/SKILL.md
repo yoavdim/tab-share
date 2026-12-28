@@ -117,15 +117,27 @@ over `/query` for reading a page.
 
 ### Super access (`/query`, `/click`, `/eval`, `/screenshot`)
 
-These are **off by default** and return `{ "error": "SUPER_ACCESS_OFF: ..." }` until the
-user clicks **Allow 1h** under *Super access* in the Tab Share toolbar popup (badge shows a
-red `SU` while on; it expires after an hour or a browser restart). Only the user can turn it
-on. Don't try to work around it: ask the user to allow it, or fall back to `/extract`.
+These are **off by default**. To use them:
+
+1. Ask the user to click **Allow 1h** under *Super access* in the Tab Share toolbar popup and
+   tell you the **4-letter code** it shows (e.g. `KXQM`).
+2. Send that code in a `super_token` header on **every** call to these endpoints:
+   ```bash
+   curl -s -D - -X POST http://localhost:8765/query -H 'super_token: KXQM' \
+     -H 'Content-Type: application/json' -d '{"selector": "title"}'
+   ```
+3. Successful responses include a `super_until` header (ISO 8601 UTC): the time super
+   access ends. Use `curl -D -` (or `-D /tmp/h` with `-o` for `/screenshot`) to see it. If
+   you'll need longer, ask the user to click **Extend** (same code, new hour).
+
+Errors: `SUPER_ACCESS_OFF` means it isn't on (ask the user to allow it, or use `/extract`);
+`SUPER_TOKEN_INVALID` means the code is missing or wrong. Never guess codes: 5 wrong codes
+during one grant turn super access off. Only the user can turn it on; don't try to work around it.
 
 ### Read Element Markup by CSS Selector (super access)
 
 ```bash
-curl -s -X POST http://localhost:8765/query \
+curl -s -X POST http://localhost:8765/query -H 'super_token: KXQM' \
   -H 'Content-Type: application/json' \
   -d '{"tabId": 12, "selector": "a.result-link"}' | jq .
 ```
@@ -160,7 +172,7 @@ Returns `{ ok, position, ready }` — `position` is `"scrollTop/scrollHeight"`, 
 ### Click an Element (super access)
 
 ```bash
-curl -s -X POST http://localhost:8765/click \
+curl -s -X POST http://localhost:8765/click -H 'super_token: KXQM' \
   -H 'Content-Type: application/json' \
   -d '{"tabId": 12, "text": "Save"}' | jq .
 ```
@@ -179,7 +191,7 @@ the user: confirm with them before clicking anything that submits, sends, delete
 ### Screenshot a Tab (super access)
 
 ```bash
-curl -s -X POST http://localhost:8765/screenshot \
+curl -s -X POST http://localhost:8765/screenshot -H 'super_token: KXQM' \
   -H 'Content-Type: application/json' \
   -d '{"tabId": 12}' -o /tmp/shot.png
 ```
@@ -205,4 +217,4 @@ of a window can be captured.
 - If the extension hasn't sent data yet, `/tabs` returns `{}`
 - Timeout responses (504) mean the extension didn't respond within 5 seconds
 - Invalid `cookieStoreId` returns an error from the extension
-- `SUPER_ACCESS_OFF` means `/query`, `/click`, `/eval` or `/screenshot` needs the user to click **Allow 1h** in the toolbar popup
+- `SUPER_ACCESS_OFF` / `SUPER_TOKEN_INVALID`: `/query`, `/click`, `/eval` and `/screenshot` need super access on and its 4-letter code in a `super_token` header (see Super access)

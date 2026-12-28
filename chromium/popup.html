@@ -74,6 +74,11 @@
     .super-section.on .super-pill { display: inline-block; }
     #super-state { font-size: 12px; color: #666; }
     .super-section.on #super-state { color: #991b1b; }
+    .super-code {
+      font-family: ui-monospace, monospace; font-size: 15px; font-weight: 700; letter-spacing: 3px;
+      background: #fff; border: 1px solid #fca5a5; border-radius: 4px; padding: 0 5px; color: #991b1b;
+      user-select: all;
+    }
   </style>
 </head>
 <body>
@@ -93,6 +98,7 @@
       <h3 id="super-title">🔒 Super access</h3>
       <span class="super-pill" id="super-pill">ON</span>
       <button class="timer-hdr-btn" id="super-grant" title="Let local agents use /eval, /click, /query and /screenshot in your tabs for 1 hour">Allow 1h</button>
+      <button class="timer-hdr-btn" id="super-extend" title="Restart the hour, keep the same code" style="display:none">Extend</button>
       <button class="timer-hdr-btn" id="super-revoke" title="Turn super access off now" style="display:none">Revoke</button>
     </div>
     <div id="super-state">Off: /eval, /click, /query and /screenshot are blocked.</div>

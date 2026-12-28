@@ -120,14 +120,26 @@ These endpoints can run code in a tab, act in it, or read its raw content, so th
 | `/screenshot` | Returns an image of the tab, including anything visible in it. |
 
 To allow them, open the Tab Share toolbar popup and click **Allow 1h** under *Super access*.
-The grant lasts one hour, can be revoked from the popup, and is held in memory only, so it is
-off again after a browser or extension restart. While it is on, the toolbar badge shows a red
-`SU`. Only the popup can turn it on; neither the HTTP API nor web pages can.
+The popup then shows a random **4-letter code** (e.g. `KXQM`). Every request to these
+endpoints must send it in a `super_token` header:
 
-While it is off, these endpoints return
-`{ "error": "SUPER_ACCESS_OFF: ..." }`. For read-only access, use `/extract`, which stays open:
-it returns the visible text (capped at 20 KB), visible links and buttons, and input names
-(never values), from the top frame only.
+```bash
+curl -s -X POST http://localhost:8765/screenshot -H 'super_token: KXQM' \
+  -H 'Content-Type: application/json' -d '{}' -o shot.png
+```
+
+- **Extend** restarts the hour and keeps the same code; **Revoke** turns it off now.
+- Each successful super response carries a `super_until` header: when super access will be
+  revoked, as an ISO 8601 UTC time (e.g. `super_until: 2026-12-28T20:36:00.000Z`).
+- 5 wrong codes during one grant turn super access off, so the code can't be brute-forced
+  (correct codes don't reset the count; a new **Allow 1h** does).
+- The grant and code are held in memory only: off again after a browser or extension
+  restart. While on, the toolbar badge shows a red `SU`. Only the popup can turn it on.
+
+Errors (JSON): `SUPER_ACCESS_OFF` while it's off, `SUPER_TOKEN_INVALID` for a missing or
+wrong code. For read-only access, use `/extract`, which stays open: it returns the visible
+text (capped at 20 KB), visible links and buttons, and input names (never values), from
+the top frame only.
 
 ### `POST /query` (super access)
 
@@ -135,7 +147,7 @@ Returns the `outerHTML` of every element matching a CSS selector, without the ca
 supplying any JavaScript. Requires [super access](#super-access-eval-click-query-screenshot).
 
 ```bash
-curl -s -X POST http://localhost:8765/query \
+curl -s -X POST http://localhost:8765/query -H 'super_token: KXQM' \
   -H 'Content-Type: application/json' \
   -d '{"tabId": 12, "selector": "a.result-link"}' | jq
 ```
@@ -189,7 +201,7 @@ works on strict-CSP pages where `/eval` fails. Requires
 [super access](#super-access-eval-click-query-screenshot).
 
 ```bash
-curl -s -X POST http://localhost:8765/click \
+curl -s -X POST http://localhost:8765/click -H 'super_token: KXQM' \
   -H 'Content-Type: application/json' \
   -d '{"tabId": 12, "text": "Save"}' | jq
 ```
@@ -212,7 +224,7 @@ Returns `{ ok, result: { clicked, tag, label, frame, frameId, framesWithMatches 
 Captures a tab as an image. Requires [super access](#super-access-eval-click-query-screenshot).
 
 ```bash
-curl -s -X POST http://localhost:8765/screenshot \
+curl -s -X POST http://localhost:8765/screenshot -H 'super_token: KXQM' \
   -H 'Content-Type: application/json' \
   -d '{"tabId": 12}' -o shot.png
 ```

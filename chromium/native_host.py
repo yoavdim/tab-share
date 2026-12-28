@@ -367,9 +367,10 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("url", "tabId"):
                 if body.get(k) is not None:
                     msg[k] = body[k]
+            msg["superToken"] = self.headers.get("super_token")
             result = send_and_wait(msg, timeout=45)
             if result:
-                self._json_response(200, json.dumps(result))
+                self._json_response(200, json.dumps(result), self._super_headers(result))
             else:
                 self._json_response(504, json.dumps({"error": "timeout"}))
         elif self.path == "/query":
@@ -384,9 +385,10 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("url", "tabId", "allFrames"):
                 if body.get(k) is not None:
                     msg[k] = body[k]
+            msg["superToken"] = self.headers.get("super_token")
             result = send_and_wait(msg, timeout=45)
             if result:
-                self._json_response(200, json.dumps(result))
+                self._json_response(200, json.dumps(result), self._super_headers(result))
             else:
                 self._json_response(504, json.dumps({"error": "timeout"}))
         elif self.path == "/click":
@@ -399,9 +401,10 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("url", "tabId", "selector", "text", "index", "frameIndex", "frameUrlPrefix"):
                 if body.get(k) is not None:
                     msg[k] = body[k]
+            msg["superToken"] = self.headers.get("super_token")
             result = send_and_wait(msg, timeout=45)
             if result:
-                self._json_response(200, json.dumps(result))
+                self._json_response(200, json.dumps(result), self._super_headers(result))
             else:
                 self._json_response(504, json.dumps({"error": "timeout"}))
         elif self.path == "/screenshot":
@@ -411,6 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("url", "tabId", "format", "quality", "fullPage"):
                 if body.get(k) is not None:
                     msg[k] = body[k]
+            msg["superToken"] = self.headers.get("super_token")
             result = send_and_wait(msg, timeout=45)
             if not result:
                 self._json_response(504, json.dumps({"error": "timeout"}))
@@ -418,9 +422,9 @@ class Handler(BaseHTTPRequestHandler):
                 import base64
                 header, _, b64 = result["dataUrl"].partition(",")
                 mime = header[5:].split(";")[0] or "image/png"   # "data:image/png;base64"
-                self._binary_response(200, mime, base64.b64decode(b64))
+                self._binary_response(200, mime, base64.b64decode(b64), self._super_headers(result))
             else:
-                self._json_response(200, json.dumps(result))
+                self._json_response(200, json.dumps(result), self._super_headers(result))
         elif self.path == "/scroll":
             # Scroll the window (no selector) or a lazy-list container (selector),
             # optionally mode="wiggle" to restart a stalled lazy-loader.
@@ -501,17 +505,28 @@ class Handler(BaseHTTPRequestHandler):
         self._cors_headers()
         self.end_headers()
 
-    def _binary_response(self, code, content_type, data):
+    def _binary_response(self, code, content_type, data, headers=None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self._cors_headers()
         self.end_headers()
         self.wfile.write(data)
 
-    def _json_response(self, code, data):
+    @staticmethod
+    def _super_headers(result):
+        """super_until on a super endpoint's successful (200, ok, no error) response."""
+        if result and result.get("ok") and not result.get("error") and result.get("superUntil"):
+            return {"super_until": result["superUntil"]}
+        return None
+
+    def _json_response(self, code, data, headers=None):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self._cors_headers()
         self.end_headers()
         self.wfile.write(data.encode() if isinstance(data, str) else data)
